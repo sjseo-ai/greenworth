@@ -153,3 +153,4 @@
   .button, .technology-button, .input-wrap, .cost-row input, .capex-category-select, .remove-cost { transition: none; }
   .button:active { transform: none; }
 }
+.linked-note { margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--status-info); border-left-width: 3px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--status-info) 8%, var(--surface-primary)); color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
