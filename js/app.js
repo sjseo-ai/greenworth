@@ -459,7 +459,54 @@ document.querySelector("#export-button").addEventListener("click", () => {
   URL.revokeObjectURL(link.href);
 });
 
+// KCH-ReView 「사업성 보기」 링크로 열렸을 때: ?from=kch-review&tech=&mw=&name=&smp=&rec=&asof=
+// 발전원 기본 가정에서 시작해 설비용량을 맞추고, CAPEX · OPEX 항목은 기본 단가를 용량 비례로 환산한다
+// (사업별 견적이 아니므로 화면에 그렇게 밝힌다). SMP · REC 는 넘겨받은 시세(원/kWh)로 바꾼다.
+function applyLinkedCase() {
+  const params = new URLSearchParams(globalThis.location?.search ?? "");
+  if (params.get("from") !== "kch-review") return;
+  const technology = params.get("tech");
+  const mw = Number(params.get("mw"));
+  if (!TECHNOLOGIES[technology] || !(mw > 0) || mw > 100000) return;
+  const model = createCase(technology);
+  const project = model.project;
+  const baseMW = project.unitCapacityMW * project.units;
+  // 1대 용량 입력칸은 0.1MW 단위 — 기본 1대 용량의 절반~두 배 안에서 총용량이 가장 가까워지는 대수를 고른다
+  const baseUnit = project.unitCapacityMW;
+  let best = null;
+  for (let n = Math.max(1, Math.floor(mw / (baseUnit * 2))); n <= Math.max(1, Math.ceil(mw / (baseUnit / 2))); n += 1) {
+    const unit = Math.max(0.1, Math.round((mw / n) * 10) / 10);
+    const gap = Math.abs(unit * n - mw) + Math.abs(unit - baseUnit) / 1000;
+    if (!best || gap < best.gap) best = { n, unit, gap };
+  }
+  project.units = best.n;
+  project.unitCapacityMW = best.unit;
+  const factor = (best.unit * best.n) / baseMW;
+  model.capex.items.forEach((item) => { item.value = Math.round(item.value * factor * 100) / 100; });
+  model.opex.items.forEach((item) => { item.value = Math.round(item.value * factor * 1000) / 1000; });
+  const name = (params.get("name") || "").trim().slice(0, 80);
+  if (name) project.projectName = name;
+  const priced = [];
+  // SMP · REC 입력칸은 1원 단위
+  const smp = Math.round(Number(params.get("smp")));
+  const rec = Math.round(Number(params.get("rec")));
+  if (smp > 0 && smp < 1000) { model.revenue.smpPrice = smp; priced.push(`SMP ${smp}원/kWh`); }
+  if (rec > 0 && rec < 1000) { model.revenue.recPrice = rec; priced.push(`REC ${rec}원/kWh`); }
+  const asof = /^\d{4}-\d{2}-\d{2}$/.test(params.get("asof") || "") ? params.get("asof") : "";
+  currentTechnology = technology;
+  cases.set(technology, model);
+  const label = TECHNOLOGIES[technology].label;
+  const note = document.createElement("div");
+  note.className = "linked-note";
+  note.setAttribute("role", "status");
+  note.textContent = `KCH-ReView에서 불러옴: ${name || label} ${mw}MW (모델 ${Math.round(best.unit * best.n * 10) / 10}MW = ${best.unit}MW × ${best.n}대)`
+    + (priced.length ? ` · ${priced.join(" · ")}${asof ? ` (${asof} 기준)` : ""}` : "")
+    + ` — CAPEX·OPEX는 ${label} 기본 단가(${baseMW}MW 기준)를 용량 비례로 환산한 값이며 사업별 견적이 아닙니다.`;
+  errorSummary.before(note);
+}
+
 form.addEventListener("submit", (event) => event.preventDefault());
+applyLinkedCase();
 buildTechnologySwitch();
 renderSection();
 calculate();
